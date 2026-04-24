@@ -1,0 +1,70 @@
+{
+  "model": "claude-sonnet-4-6",
+  "examples": [
+    {
+      "prompt": "帮我 review 一下这段代码有没有问题",
+      "aiResponses": [
+        {
+          "type": "thinking",
+          "content": "用户要求 review 代码。触发了 line-by-line-review skill。我需要：1) 获取改动范围（git diff 或用户指定文件）2) 逐文件细读每行代码 3) 按10维检查清单排查问题 4) 按 P0/P1/P2 分级输出"
+        },
+        {
+          "type": "toolcall",
+          "toolName": "Bash",
+          "toolInput": {
+            "command": "git diff --name-only",
+            "description": "获取改动文件列表"
+          }
+        },
+        {
+          "type": "toolcall",
+          "toolName": "Read",
+          "toolInput": {
+            "file_path": "/path/to/changed/file.ts"
+          }
+        },
+        {
+          "type": "message",
+          "content": "# 代码审查报告\n\n## 统计\n- 审查文件数: 3\n- 发现问题数: 5（P0: 2, P1: 2, P2: 1）\n\n## P0 — 必修\n\n### 1. async 函数返回值未 await\n- **文件**: src/card/service.ts:42\n- **问题**: `updateCard` 声明为 async，但调用处 `const card = updateCard(id, body)` 没有 await，会把 Promise 对象发给前端\n- **修复建议**: `const card = await updateCard(id, body);`\n- **风险**: 前端收到 `[object Promise]`，用户看到空数据\n\n### 2. 用户输入直接拼接进 URL\n- **文件**: src/config/ai/test.ts:15\n- **问题**: 直接用用户提供的 `baseUrl` 发请求，未校验是否是 localhost/192.168.x.x\n- **修复建议**: 增加 URL 白名单校验，拒绝私有地址\n- **风险**: SSRF 漏洞，攻击者可扫描内网服务\n\n## P1 — 建议修\n\n### 3. 配置文件写入非原子\n- **文件**: src/config/store.ts:15\n- **问题**: `writeFileSync` 直接覆盖原文件，写入中途崩溃会导致配置损坏\n- **修复建议**: 先写入临时文件，再 `fs.rename` 原子覆盖\n\n## P2 — 可选\n\n### 4. 存在未使用的 import\n- **文件**: src/utils/helpers.ts:3\n- **问题**: `import { decryptApiKey } from '../core/crypto.js'` 未被使用\n"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    },
+    {
+      "prompt": "找bug",
+      "aiResponses": [
+        {
+          "type": "thinking",
+          "content": "用户说'找bug'，这是 line-by-line-review 的强制触发词。我需要逐行审查最近的代码改动，不能快速扫描。"
+        },
+        {
+          "type": "message",
+          "content": "逐行审查中...\n\n## P0 — 必修\n\n### 1. Promise 被当成普通值使用\n- **文件**: src/analytics/collect.ts:28\n- **问题**: `const results = items.map(async (item) => process(item))` —— map 返回的是 Promise 数组，但后续代码把 `results` 当成已处理的数据直接入库\n- **修复建议**: `const results = await Promise.all(items.map(...))`\n- **风险**: 数据库写入的是空数组或未解析的 Promise，数据丢失\n\n### 2. 状态机转换不合法\n- **文件**: src/job/manager.ts:55\n- **问题**: `markExecuting` 不检查当前状态，允许从 `success` 直接跳回 `executing`\n- **修复建议**: 增加状态转换表，只允许 `pending -> executing -> success/failed`\n- **风险**: 已完成的任务被重复执行，可能导致重复扣款/发奖"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    },
+    {
+      "prompt": "提交前检查一下",
+      "aiResponses": [
+        {
+          "type": "thinking",
+          "content": "用户在提交前要求检查。我需要审查所有待提交的改动，重点关注数据流、异常路径和交叉影响。"
+        },
+        {
+          "type": "toolcall",
+          "toolName": "Bash",
+          "toolInput": {
+            "command": "git diff --stat",
+            "description": "查看改动统计"
+          }
+        },
+        {
+          "type": "message",
+          "content": "提交前审查完成。\n\n## P0 — 必修\n\n### 1. 数据库事务未覆盖关联更新\n- **文件**: src/order/service.ts:88\n- **问题**: 更新订单状态时只更新了 `orders` 表，未同步更新 `inventory` 表的库存扣减记录\n- **修复建议**: 将两个操作放入同一个事务\n- **风险**: 订单状态已变但库存未扣，超卖\n\n## P1 — 建议修\n\n### 2. 新增路由未加认证中间件\n- **文件**: src/routes/admin.ts:15\n- **问题**: `/admin/config` 路由没有检查用户权限\n- **修复建议**: `.use(authenticateAdmin)`\n\n维度1（异步）: 未发现异常 ✅\n维度2（业务逻辑）: 未发现异常 ✅\n维度3（状态机）: 发现1处问题\n维度4（并发）: 未发现异常 ✅\n维度5（安全）: 发现1处问题\n维度6（资源）: 未发现异常 ✅\n维度7（API契约）: 未发现异常 ✅\n维度8（数据一致性）: 发现1处问题\n维度9（代码组织）: 未发现异常 ✅\n维度10（测试）: 未发现异常 ✅"
+        }
+      ],
+      "model": "claude-sonnet-4-6"
+    }
+  ]
+}
